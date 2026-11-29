@@ -1,0 +1,22 @@
+format = 4
+id = "github.com/Caesar1486/XrayProtector"
+version = "26.60.0"
+
+[info]
+name = "XrayProtector"
+description = "矿透保护：挪矿、玩家自放方块不误判 / Anti-xray for LeviLamina"
+tags = ["platform:levilamina", "type:mod", "anti-xray"]
+
+[[variants.""]]
+side = "server"
+platform = "win-x64"
+
+[variants."".deps]
+"github.com/LiteLDev/LeviLamina" = "26.60.*"
+
+[[variants."".assets]]
+type = "zip"
+urls = ["https://{{id}}/releases/download/v{{version}}/XrayProtector-server-windows-x64.zip"]
+place = [{ src = "XrayProtector/", dest = "mods/XrayProtector/" }]
+
+preserve_files = ["mods/XrayProtector/config.json"]
