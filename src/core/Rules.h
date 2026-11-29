@@ -16,7 +16,7 @@ struct RelocateConfig {
     bool               enabled{true};
     int                radius{4};      // 扫描半径（钳制 1..8）
     int                maxShift{2};    // 单次最多挪几块（钳制 0..8）
-    bool               fakeFill{false}; // 是否回填一颗假矿到别处
+    bool               fakeFill{false}; // 挪走矿石后，是否用落点同款填充物回填原格子（关掉会留一个洞）
     std::vector<std::string> watched;   // 需要保护的矿石类型
     std::vector<std::string> fillers;   // 允许落点的承载方块类型
 };
