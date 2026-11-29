@@ -144,16 +144,25 @@ void XrayService::relocate(::Player& player, ::BlockPos const& origin, std::stri
     auto targets = core::pickTargets(hidden, std::min<int>(mConfig.maxShift, static_cast<int>(ores.size())));
     if (targets.empty()) return;
 
-    auto fillerBlock = ::Block::tryGetFromRegistry(::HashedString("minecraft:stone"));
-    auto oreBlock    = ::Block::tryGetFromRegistry(::HashedString(oreType));
+    auto oreBlock = ::Block::tryGetFromRegistry(::HashedString(oreType));
+    if (!oreBlock.has_value()) return;
 
     std::size_t moved = 0;
     for (auto const& ore : ores) {
         if (moved >= targets.size()) break;
-        auto target = targets[moved];
-        if (!fillerBlock.has_value() || !oreBlock.has_value()) break;
-        blockSource.setBlockAndRetainCompatibleBlockActor(toBlockPos(ore.first), *fillerBlock, 1);
+        auto const target = targets[moved];
+
+        // 用落点原本的方块回填矿石原来的格子：深板岩层不会突然出现一块石头，痕迹更少。
+        std::string const fillType = blockSource.getBlock(toBlockPos(target)).getTypeName();
+        if (!core::isFiller(mConfig.fillers, fillType)) continue;
+
         blockSource.setBlockAndRetainCompatibleBlockActor(toBlockPos(target), *oreBlock, 1);
+        if (mConfig.fakeFill) {
+            // 原格子用落点同款填充物回填：玩家只看到“矿石没了”，不是多了一个洞。
+            if (auto fillBlock = ::Block::tryGetFromRegistry(::HashedString(fillType)); fillBlock.has_value()) {
+                blockSource.setBlockAndRetainCompatibleBlockActor(toBlockPos(ore.first), *fillBlock, 1);
+            }
+        }
         ++moved;
     }
 
