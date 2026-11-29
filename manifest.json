@@ -1,7 +1,7 @@
 {
     "name": "XrayProtector",
     "entry": "XrayProtector.dll",
-    "version": "2.0.0",
+    "version": "2.0.1",
     "type": "native",
     "author": "忧渊 (Caesar1486)",
     "description": "XrayProtector - 矿透保护：挖到受保护矿石时把附近矿石挪位，玩家自放方块不误判"
