@@ -25,9 +25,32 @@ XrayService::XrayService(std::filesystem::path root, infra::Log* log)
   mLog(log),
   mConfigFile(mRoot / "config.json", log) {}
 
+bool XrayService::matches(std::vector<CachedBlock> const& cache, std::string const& name, ::Block const& block) const {
+    for (auto const& entry : cache) {
+        if (entry.block != nullptr) {
+            if (&block == entry.block) return true; // 注册表单例：同种方块必是同一个对象
+        } else if (entry.name == name) {
+            return true;
+        }
+    }
+    return false;
+}
+
 void XrayService::load() {
     auto normalized = mConfigFile.load();
     mConfig        = normalized.config;
+
+    mWatchedBlocks.clear();
+    for (auto const& name : mConfig.watched) {
+        auto block = ::Block::tryGetFromRegistry(::HashedString(name));
+        mWatchedBlocks.push_back({name, block.has_value() ? &*block : nullptr});
+    }
+    mFillerBlocks.clear();
+    for (auto const& name : mConfig.fillers) {
+        auto block = ::Block::tryGetFromRegistry(::HashedString(name));
+        mFillerBlocks.push_back({name, block.has_value() ? &*block : nullptr});
+    }
+
     if (mLog) {
         mLog->info("矿透保护配置：开关 " + std::string(mConfig.enabled ? "开" : "关") + "，半径 " +
                    std::to_string(mConfig.radius) + "，单次最多挪 " + std::to_string(mConfig.maxShift) +
@@ -63,7 +86,7 @@ void XrayService::onDestroy(::Player& player, ::BlockPos const& pos) {
     auto const& blockSource = player.getDimensionBlockSource();
     auto const& broken      = blockSource.getBlock(pos);
     std::string oreType     = broken.getTypeName();
-    if (!core::isWatched(mConfig.watched, oreType)) return;
+    if (!matches(mWatchedBlocks, oreType, broken)) return;
 
     relocate(player, pos, oreType);
 }
@@ -76,25 +99,49 @@ void XrayService::relocate(::Player& player, ::BlockPos const& origin, std::stri
     std::vector<core::Pos> stones;
     std::vector<std::pair<core::Pos, std::string>> ores;
 
+    // 半径 4 → 728 格，逐格一次 getBlock + 一次类型名取值；方块类型用指针比较，不再做字符串查找。
+    int const side = mConfig.radius * 2 + 1;
+    stones.reserve(static_cast<std::size_t>(side * side));
+    ores.reserve(8);
+
     for (int dx = -mConfig.radius; dx <= mConfig.radius; ++dx) {
         for (int dy = -mConfig.radius; dy <= mConfig.radius; ++dy) {
             for (int dz = -mConfig.radius; dz <= mConfig.radius; ++dz) {
+                if (dx == 0 && dy == 0 && dz == 0) continue;
                 core::Pos probe{center.x + dx, center.y + dy, center.z + dz};
-                if (!core::inCube(center, probe, mConfig.radius)) continue;
                 if (wasSelfPlaced(dimension, probe)) continue;
 
                 auto const& block = blockSource.getBlock(toBlockPos(probe));
                 std::string type  = block.getTypeName();
-                if (core::isFiller(mConfig.fillers, type)) {
+                if (matches(mFillerBlocks, type, block)) {
                     stones.push_back(probe);
-                } else if (core::isWatched(mConfig.watched, type) && type == oreType) {
+                } else if (type == oreType && matches(mWatchedBlocks, type, block)) {
                     ores.emplace_back(probe, type);
                 }
             }
         }
     }
 
-    auto targets = core::pickTargets(stones, std::min<int>(mConfig.maxShift, static_cast<int>(ores.size())));
+    // 落点只要“埋在实心层里的”石头：六面中至少五面是实心，挪过去才不会在洞口一眼看见。
+    std::vector<core::Pos> hidden;
+    hidden.reserve(stones.size());
+    for (auto const& stone : stones) {
+        int solid = 0;
+        for (int face = 0; face < 6; ++face) {
+            core::Pos n = stone;
+            if (face == 0) ++n.x;
+            else if (face == 1) --n.x;
+            else if (face == 2) ++n.y;
+            else if (face == 3) --n.y;
+            else if (face == 4) ++n.z;
+            else --n.z;
+            if (blockSource.getBlock(toBlockPos(n)).getTypeName() != "minecraft:air") ++solid;
+        }
+        if (solid >= 5) hidden.push_back(stone);
+    }
+    if (hidden.empty()) hidden = stones;
+
+    auto targets = core::pickTargets(hidden, std::min<int>(mConfig.maxShift, static_cast<int>(ores.size())));
     if (targets.empty()) return;
 
     auto fillerBlock = ::Block::tryGetFromRegistry(::HashedString("minecraft:stone"));
